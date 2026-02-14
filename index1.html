@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Musician Semantic Search</title>
+
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            margin: 0;
+            padding: 40px 20px;
+        }
+
+        .container {
+            max-width: 750px;
+            margin: 0 auto;
+            background: white;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        }
+
+        h1 {
+            color: #6a1b9a;
+        }
+
+        .search-box {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 30px;
+        }
+
+        input {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+        }
+
+        button {
+            padding: 12px 25px;
+            background-color: #6a1b9a;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background-color: #4a148c;
+        }
+
+        .result-card {
+            display: none;
+        }
+
+        img {
+            max-width: 250px;
+            margin-bottom: 20px;
+        }
+
+        .data-row {
+            display: flex;
+            border-bottom: 1px solid #eee;
+            padding: 10px 0;
+        }
+
+        .label {
+            width: 150px;
+            font-weight: bold;
+        }
+
+        .loading {
+            display: none;
+            color: #6a1b9a;
+        }
+
+        .error {
+            display: none;
+            color: red;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+        <h1>🎵 Musician Semantic Search</h1>
+        <p>Mengambil Linked Data real-time dari DBpedia</p>
+
+        <div class="search-box">
+            <input type="text" id="searchInput" value="Queen" placeholder="Masukkan nama band/musisi...">
+            <button onclick="fetchData()">Cari</button>
+        </div>
+
+        <div id="loadingIndicator" class="loading">Mengambil data dari DBpedia...</div>
+        <div id="errorArea" class="error"></div>
+
+        <div id="resultArea" class="result-card">
+            <img id="resImage">
+
+            <div class="data-row">
+                <div class="label">Nama:</div>
+                <div id="resName"></div>
+            </div>
+
+            <div class="data-row">
+                <div class="label">Deskripsi:</div>
+                <div id="resAbstract"></div>
+            </div>
+
+            <div class="data-row">
+                <div class="label">Genre:</div>
+                <div id="resGenre"></div>
+            </div>
+
+            <div class="data-row">
+                <div class="label">Hometown:</div>
+                <div id="resHometown"></div>
+            </div>
+
+            <div class="data-row">
+                <div class="label">Tahun Aktif:</div>
+                <div id="resActive"></div>
+            </div>
+
+            <div class="data-row">
+                <div class="label">Sumber:</div>
+                <a id="resLink" target="_blank">Lihat di DBpedia</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+
+        function fetchData() {
+
+            const inputRaw = document.getElementById('searchInput').value.trim();
+            if (!inputRaw) {
+                alert("Masukkan nama band/musisi!");
+                return;
+            }
+
+            let formattedInput = inputRaw.split(' ')
+                .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+                .join('_');
+
+            document.getElementById('loadingIndicator').style.display = 'block';
+            document.getElementById('resultArea').style.display = 'none';
+            document.getElementById('errorArea').style.display = 'none';
+
+            const sparqlQuery = `
+    PREFIX dbo: <http://dbpedia.org/ontology/>
+    PREFIX dbr: <http://dbpedia.org/resource/>
+    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+
+    SELECT ?label ?abstract ?genreName ?hometownName ?activeYear ?thumbnail
+    WHERE {
+
+        BIND(dbr:${formattedInput} AS ?band)
+
+        ?band rdf:type dbo:MusicalArtist .
+        ?band rdfs:label ?label .
+        FILTER (lang(?label)='en')
+
+        OPTIONAL {
+            ?band dbo:abstract ?abstract .
+            FILTER (lang(?abstract)='en')
+        }
+
+        OPTIONAL {
+            ?band dbo:genre ?genre .
+            ?genre rdfs:label ?genreName .
+            FILTER (lang(?genreName)='en')
+        }
+
+        OPTIONAL {
+            ?band dbo:hometown ?hometown .
+            ?hometown rdfs:label ?hometownName .
+            FILTER (lang(?hometownName)='en')
+        }
+
+        OPTIONAL { ?band dbo:activeYearsStartYear ?activeYear . }
+
+        OPTIONAL { ?band dbo:thumbnail ?thumbnail . }
+
+    }
+    LIMIT 1
+    `;
+
+            const url = `https://dbpedia.org/sparql?query=${encodeURIComponent(sparqlQuery)}&format=json`;
+
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+
+                    const bindings = data.results.bindings;
+
+                    if (bindings.length > 0) {
+                        renderResult(bindings[0], formattedInput);
+                    } else {
+                        showError("Data tidak ditemukan. Gunakan nama bahasa Inggris.");
+                    }
+                })
+                .catch(() => {
+                    showError("Gagal terhubung ke DBpedia.");
+                })
+                .finally(() => {
+                    document.getElementById('loadingIndicator').style.display = 'none';
+                });
+        }
+
+        function renderResult(item, resourceName) {
+
+            document.getElementById('resName').innerText = item.label?.value || "-";
+            document.getElementById('resAbstract').innerText = item.abstract?.value || "-";
+            document.getElementById('resGenre').innerText = item.genreName?.value || "-";
+            document.getElementById('resHometown').innerText = item.hometownName?.value || "-";
+            document.getElementById('resActive').innerText = item.activeYear?.value || "-";
+            document.getElementById('resImage').src = item.thumbnail?.value || "";
+            document.getElementById('resLink').href = `https://dbpedia.org/page/${resourceName}`;
+
+            document.getElementById('resultArea').style.display = 'block';
+        }
+
+        function showError(msg) {
+            const errDiv = document.getElementById('errorArea');
+            errDiv.innerText = msg;
+            errDiv.style.display = 'block';
+        }
+
+        window.onload = fetchData;
+
+    </script>
+
+</body>
+
+</html>
